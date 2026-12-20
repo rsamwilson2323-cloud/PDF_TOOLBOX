@@ -133,6 +133,12 @@ input[type=text],input[type=password],select{
     opacity:.65;
     text-align:right;
 }
+.file-actions{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.file-actions small{opacity:.65}
+.order-btn{margin:0;padding:4px 9px;border-radius:7px;font-size:15px;line-height:1.2}
+.order-btn:disabled{opacity:.3;cursor:not-allowed}
+.file.drag-over{outline:2px solid #b76cff;background:rgba(183,108,255,.16)}
+
 .status{
     margin-top:15px;
     padding:12px;
@@ -261,7 +267,8 @@ function openTool(tool){
     }
     if(tool==="img2pdf"){
         document.getElementById("controls").innerHTML=
-        `<button onclick="imagesToPDF()">Create PDF & Download</button>`;
+        `<div class="note">Arrange images in page order using ↑ / ↓, or drag a row. The PDF will follow the order shown above.</div>
+         <button onclick="imagesToPDF()">Create PDF & Download</button>`;
     }
     if(tool==="pdf2img"){
         document.getElementById("controls").innerHTML=
@@ -276,14 +283,59 @@ function closeTool(){
 
 function setFiles(files){
     selected=files;
+    renderFileList();
+}
+
+function renderFileList(){
     const list=document.getElementById("filelist");
+    if(!list)return;
     list.innerHTML="";
     selected.forEach((f,i)=>{
         const div=document.createElement("div");
         div.className="file";
-        div.innerHTML=`<span>${i+1}. ${escapeHtml(f.name)}</span><span>${formatSize(f.size)}</span>`;
+        if(current==="img2pdf"){
+            div.draggable=true;
+            div.addEventListener("dragstart",e=>{
+                e.dataTransfer.setData("text/plain",String(i));
+                e.dataTransfer.effectAllowed="move";
+            });
+            div.addEventListener("dragover",e=>{e.preventDefault();div.classList.add("drag-over")});
+            div.addEventListener("dragleave",()=>div.classList.remove("drag-over"));
+            div.addEventListener("drop",e=>{
+                e.preventDefault();
+                div.classList.remove("drag-over");
+                moveImage(Number(e.dataTransfer.getData("text/plain")),i);
+            });
+        }
+        const name=document.createElement("span");
+        name.textContent=`${i+1}. ${f.name}`;
+        name.title=f.name;
+        div.appendChild(name);
+
+        const actions=document.createElement("span");
+        actions.className="file-actions";
+        if(current==="img2pdf"){
+            const up=document.createElement("button");
+            up.type="button"; up.className="order-btn"; up.textContent="↑";
+            up.title="Move up"; up.disabled=i===0; up.onclick=()=>moveImage(i,i-1);
+            const down=document.createElement("button");
+            down.type="button"; down.className="order-btn"; down.textContent="↓";
+            down.title="Move down"; down.disabled=i===selected.length-1; down.onclick=()=>moveImage(i,i+1);
+            actions.append(up,down);
+        }
+        const size=document.createElement("small");
+        size.textContent=formatSize(f.size);
+        actions.appendChild(size);
+        div.appendChild(actions);
         list.appendChild(div);
     });
+}
+
+function moveImage(from,to){
+    if(from<0||to<0||from>=selected.length||to>=selected.length)return;
+    const [item]=selected.splice(from,1);
+    selected.splice(to,0,item);
+    renderFileList();
 }
 
 function escapeHtml(s){
@@ -382,8 +434,12 @@ async function imagesToPDF(){
     for(const file of selected){
         const bytes=new Uint8Array(await file.arrayBuffer());
         let img;
-        if(file.type==="image/png") img=await out.embedPng(bytes);
-        else img=await out.embedJpg(bytes);
+        if(file.type==="image/png" || /\.png$/i.test(file.name)) img=await out.embedPng(bytes);
+        else if(file.type==="image/jpeg" || /\.(jpe?g)$/i.test(file.name)) img=await out.embedJpg(bytes);
+        else {
+            msg(`Unsupported image format: ${file.name}. Please use PNG or JPG/JPEG.`);
+            return;
+        }
         const page=out.addPage([img.width,img.height]);
         page.drawImage(img,{x:0,y:0,width:img.width,height:img.height});
     }
